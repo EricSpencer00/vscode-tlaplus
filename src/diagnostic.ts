@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { pathToModuleName, pathToUri } from './common';
 
@@ -47,19 +48,51 @@ export class DCollection {
  * Also removes messages from the checked files if necessary.
  */
 export function applyDCollection(dCol: DCollection, dc: vscode.DiagnosticCollection): void {
+    const toOpenPath = openDocumentPathResolver();
     // Clear diagnostic for all checked files
-    dCol.getModules().forEach((modPath) => dc.delete(pathToUri(modPath)));
+    dCol.getModules().forEach((modPath) => dc.delete(pathToUri(toOpenPath(modPath))));
     // Add messages that were found
     const uri2diag = new Map<string, vscode.Diagnostic[]>();
     dCol.getMessages().forEach((d) => {
-        let list = uri2diag.get(d.filePath);
+        const filePath = toOpenPath(d.filePath);
+        let list = uri2diag.get(filePath);
         if (!list) {
             list = [];
-            uri2diag.set(d.filePath, list);
+            uri2diag.set(filePath, list);
         }
         list.push(d.diagnostic);
     });
     uri2diag.forEach((diags, path) => dc.set(pathToUri(path), diags));
+}
+
+/**
+ * SANY and TLC report canonical paths. When a document is open through a symlink,
+ * returns a function mapping a reported path to the open document's path so that
+ * diagnostics land on the document the user sees.
+ */
+function openDocumentPathResolver(): (filePath: string) => string {
+    const openPathByRealPath = new Map<string, string>();
+    for (const doc of vscode.workspace.textDocuments) {
+        if (doc.uri.scheme !== 'file') {
+            continue;
+        }
+        const realPath = tryRealPath(doc.uri.fsPath);
+        if (realPath && realPath !== doc.uri.fsPath) {
+            openPathByRealPath.set(realPath, doc.uri.fsPath);
+        }
+    }
+    if (openPathByRealPath.size === 0) {
+        return (filePath) => filePath;
+    }
+    return (filePath) => openPathByRealPath.get(tryRealPath(filePath) ?? filePath) ?? filePath;
+}
+
+function tryRealPath(filePath: string): string | undefined {
+    try {
+        return fs.realpathSync(filePath);
+    } catch {
+        return undefined;
+    }
 }
 
 /**
