@@ -70,6 +70,18 @@ suite('Check Model Test Suite', () => {
         );
     });
 
+    test('Detects changes in struct items not sorted by key', () => {
+        assertChanges(
+            struct(ROOT, v('USP', '1'), v('DSP', '2')),
+            struct(ROOT, v('USP', '1'), v('DSP', '3'), v('ASP', '4')),
+            structX(ROOT, Change.MODIFIED,
+                vX('USP', Change.NOT_CHANGED, '1'),
+                vX('DSP', Change.MODIFIED, '3'),
+                vX('ASP', Change.ADDED, '4')
+            )
+        );
+    });
+
     test('Handles unchanged sequence', () => {
         assertChanges(
             seq(ROOT, v(1, 'foo'), v(2, 'bar')),
@@ -273,7 +285,7 @@ function setX(key: ValueKey, change: Change, ...items: Value[]) {
 }
 
 function structX(key: ValueKey, change: Change, ...items: Value[]) {
-    const value = new StructureValue(key, items, '[', ']', ', ', ' |-> ', StructureValue.itemToString, true);
+    const value = new StructureValue(key, items, '[', ']', ', ', ' |-> ', StructureValue.itemToString);
     value.changeType = change;
     return value;
 }

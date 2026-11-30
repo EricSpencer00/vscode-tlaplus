@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { before } from 'mocha';
 import { parseVariableValue } from '../../../src/parsers/tlcValues';
-import { Value } from '../../../src/model/check';
+import { StructureValue, Value } from '../../../src/model/check';
 import { v, set, seq, struct, n } from '../shortcuts';
 
 const ROOT = 'root';
@@ -99,6 +99,15 @@ suite('TLC Values Output Parser Test Suite', () => {
             ['[ foo |-> 84, bar |-> TRUE, baz |-> "BAZ" ]'],
             struct(ROOT, v('foo', '84'), v('bar', 'TRUE'), v('baz', '"BAZ"'))
         );
+    });
+
+    test('Keeps TLC order of structure and function items', () => {
+        const rec = parseVariableValue(ROOT, ['[USP |-> 1, DSP |-> 2]']) as StructureValue;
+        assert.deepEqual(rec.items.map(i => i.key), ['USP', 'DSP']);
+        assert.equal(rec.str, '[USP |-> 1, DSP |-> 2]');
+        const fn = parseVariableValue(ROOT, ['(2 :> "b" @@ 10 :> "c")']) as StructureValue;
+        assert.deepEqual(fn.items.map(i => i.key), ['2', '10']);
+        assert.equal(fn.str, '(2 :> "b" @@ 10 :> "c")');
     });
 
     test('Parses structure with var-values', () => {

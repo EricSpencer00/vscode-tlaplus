@@ -376,12 +376,9 @@ export class StructureValue extends CollectionValue {
         postfix = ']',
         delim = ', ',
         readonly itemSep = ' |-> ',
-        toStr = StructureValue.itemToString,
-        preserveOrder = false) {
+        toStr = StructureValue.itemToString) {
+        // Items keep the order TLC printed them in, so the expanded view matches the folded string.
         super(key, items, prefix, postfix, delim, toStr);
-        if (!preserveOrder) {
-            items.sort(StructureValue.compareItems);
-        }
     }
 
     static itemToString(item: Value): string {
@@ -390,15 +387,6 @@ export class StructureValue extends CollectionValue {
 
     static funcItemToString(item: Value): string {
         return `${item.key} :> ${item.str}`;
-    }
-
-    static compareItems(a: Value, b: Value): number {
-        if (a.key < b.key) {
-            return -1;
-        } else if (a.key > b.key) {
-            return 1;
-        }
-        return 0;
     }
 
     setModified(): StructureValue {
@@ -579,43 +567,29 @@ function findSetChanges(prev: SetValue, state: SetValue): boolean {
 }
 
 /**
- * Recursively finds and marks all the changes between two collections.
+ * Recursively finds and marks all the changes between two collections, matching items by key.
  */
-function findOrderedChanges(prev: CollectionValue, state: CollectionValue): boolean {
-    let pi = 0;
-    let si = 0;
+function findKeyedChanges(prev: CollectionValue, state: CollectionValue): boolean {
+    const prevByKey = new Map(prev.items.map(v => [v.key, v]));
     let modified = false;
-    const deletedItems = [];
-    while (pi < prev.items.length && si < state.items.length) {
-        const prevValue = prev.items[pi];
-        const stateValue = state.items[si];
-        if (prevValue.key > stateValue.key) {
+    for (const stateValue of state.items) {
+        const prevValue = prevByKey.get(stateValue.key);
+        if (!prevValue) {
             stateValue.changeType = Change.ADDED;
             modified = true;
-            si += 1;
-        } else if (prevValue.key < stateValue.key) {
-            deletedItems.push(prevValue);
-            pi += 1;
-        } else {
-            if (prevValue instanceof SetValue && stateValue instanceof SetValue) {
-                modified = prevValue.diff(stateValue) || modified;
-            } else if (prevValue instanceof CollectionValue && stateValue instanceof CollectionValue) {
-                modified = findChanges(prevValue, stateValue) || modified;
-            } else if (prevValue.str !== stateValue.str) {
-                stateValue.changeType = Change.MODIFIED;
-                modified = true;
-            }
-            si += 1;
-            pi += 1;
+            continue;
+        }
+        prevByKey.delete(stateValue.key);
+        if (prevValue instanceof SetValue && stateValue instanceof SetValue) {
+            modified = prevValue.diff(stateValue) || modified;
+        } else if (prevValue instanceof CollectionValue && stateValue instanceof CollectionValue) {
+            modified = findChanges(prevValue, stateValue) || modified;
+        } else if (prevValue.str !== stateValue.str) {
+            stateValue.changeType = Change.MODIFIED;
+            modified = true;
         }
     }
-    for (; si < state.items.length; si++) {
-        state.items[si].changeType = Change.ADDED;
-        modified = true;
-    }
-    for (; pi < prev.items.length; pi++) {
-        deletedItems.push(prev.items[pi]);
-    }
+    const deletedItems = Array.from(prevByKey.values());
     state.addDeletedItems(deletedItems);
     modified = modified || deletedItems.length > 0;
     if (modified) {
@@ -628,7 +602,7 @@ function findSequenceChanges(prev: SequenceValue, state: SequenceValue): boolean
     const prevItems = prev.items;
     const stateItems = state.items;
     if (prevItems.length === stateItems.length) {
-        return findOrderedChanges(prev, state);
+        return findKeyedChanges(prev, state);
     }
 
     let shorter = prevItems;
@@ -663,7 +637,7 @@ function findSequenceChanges(prev: SequenceValue, state: SequenceValue): boolean
             isPrefix = false;
         }
     } else if (!(isPrefix || isSuffix)) {
-        return findOrderedChanges(prev, state);
+        return findKeyedChanges(prev, state);
     }
 
     let modified = false;
@@ -701,13 +675,13 @@ export function findChanges(prev: CollectionValue, state: CollectionValue): bool
 
     if (prev instanceof SequenceValue && state instanceof SequenceValue) {
         if (prev.items.length === state.items.length) {
-            return findOrderedChanges(prev, state);
+            return findKeyedChanges(prev, state);
         }
         return findSequenceChanges(prev, state);
     }
 
-    // For other collections (structures, functions), use ordered comparison
-    return findOrderedChanges(prev, state);
+    // For other collections (structures, functions), match items by key
+    return findKeyedChanges(prev, state);
 }
 
 function dateTimeToStr(dateTime: Moment | undefined): string {
